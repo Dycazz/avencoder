@@ -388,7 +388,19 @@ def check_reader(cfg: Config, name: str | None, photo: str | None, stages: Stage
 # ---------------------------------------------------------------- report
 
 
-def run_check(cfg: Config, reader_name: str | None, photo: str | None, skip_reader: bool, quiet: bool) -> dict:
+PYTORCH_CHECK = "PyTorch sees the GPU"
+CARD_CHECK = "Reader reads the test card"
+
+
+def run_check(
+    cfg: Config,
+    reader_name: str | None,
+    photo: str | None,
+    skip_reader: bool,
+    quiet: bool,
+    reader_only: bool = False,
+) -> dict:
+    """reader_only tests just the reader: for a machine that isn't the one with the RX 7800 XT."""
     stages = Stages(quiet=quiet)
     python = cfg.section("machine").get("python") or sys.executable
     python = os.path.expanduser(python)
@@ -397,36 +409,46 @@ def run_check(cfg: Config, reader_name: str | None, photo: str | None, skip_read
         binary_setting = block.get("llama_server") or "llama-server"
     except ConfigError:
         binary_setting = "llama-server"
+    if reader_only and skip_reader:
+        raise ConfigError("--reader-only with --skip-reader checks nothing")
     if photo and not Path(photo).is_file():
         raise ConfigError(f"photo not found: {photo}")
+    if photo and Path(photo).suffix.lower() in (".heic", ".heif"):
+        raise ConfigError(
+            f"{Path(photo).name} is HEIC, which llama-server can't read. Convert it to JPEG "
+            f"first, for example on a Mac: sips -s format jpeg -Z 1280 {photo} --out photo.jpg"
+        )
 
-    report: dict = {"step": 1}
+    report: dict = {"step": 1, "reader_only": reader_only}
     with stages("system"):
         report["system"] = check_system(python)
-    with stages("rocm"):
-        report["rocm"] = check_rocm()
-    with stages("pytorch"):
-        report["pytorch"] = check_pytorch(python)
-    with stages("llama.cpp"):
-        report["llama_cpp"] = check_llama_cpp(binary_setting)
-    with stages("ffmpeg"):
-        report["ffmpeg"] = check_ffmpeg()
+    if not reader_only:
+        with stages("rocm"):
+            report["rocm"] = check_rocm()
+        with stages("pytorch"):
+            report["pytorch"] = check_pytorch(python)
+        with stages("llama.cpp"):
+            report["llama_cpp"] = check_llama_cpp(binary_setting)
+        with stages("ffmpeg"):
+            report["ffmpeg"] = check_ffmpeg()
     if not skip_reader:
         report["reader"] = check_reader(cfg, reader_name, photo, stages)
 
-    checks = [{"check": "PyTorch sees the GPU", "status": "pass" if report["pytorch"].get("sees_gpu") else "fail"}]
+    checks = []
+    if not reader_only:
+        checks.append({"check": PYTORCH_CHECK, "status": "pass" if report["pytorch"].get("sees_gpu") else "fail"})
     reader = report.get("reader")
     if reader is None:
-        checks.append({"check": "Reader reads the test card", "status": "skipped"})
+        checks.append({"check": CARD_CHECK, "status": "skipped"})
     else:
         card_ok = "card" in reader and all(i["ok"] for i in reader["card"]["grade"])
-        checks.append({"check": "Reader reads the test card", "status": "pass" if card_ok else "fail"})
+        checks.append({"check": CARD_CHECK, "status": "pass" if card_ok else "fail"})
         checks.append({
             "check": "Reader describes your photo",
             "status": "judge it yourself" if "photo" in reader else "not run (pass --photo)",
         })
     report["checks"] = checks
-    report["passed"] = all(c["status"] == "pass" for c in checks[:2])
+    report["passed"] = all(c["status"] == "pass" for c in checks if c["check"] in (PYTORCH_CHECK, CARD_CHECK))
     report["timings"] = stages.seconds
     report["_stages"] = stages
     return report
@@ -437,7 +459,8 @@ def _yes(flag) -> str:
 
 
 def render(report: dict) -> str:
-    lines: list[str] = ["Video memory · step 1 · machine check", ""]
+    title = "reader only" if report.get("reader_only") else "machine check"
+    lines: list[str] = [f"Video memory · step 1 · {title}", ""]
 
     def row(label: str, value) -> None:
         lines.append(f"  {label:<14}{value}")
@@ -447,63 +470,64 @@ def render(report: dict) -> str:
     row("OS", s["os"])
     row("Python", s["torch_python"])
 
-    r = report["rocm"]
-    lines += ["", "ROCm"]
-    row("version", f"{r['version']}  ({r.get('path', r['version_file'])})" if r["version"] else "not found in /opt/rocm or $ROCM_PATH")
-    if r.get("hipconfig"):
-        row("hipconfig", r["hipconfig"])
-    if r.get("amd_smi"):
-        row("amd-smi", r["amd_smi"])
-    gpus = ", ".join(f"{g['arch']} {g['name'] or ''}".strip() for g in r["gpus"]) or f"none ({r['rocminfo']})"
-    row("GPUs", gpus)
-    row("/dev/kfd", r["kfd"])
-    row("HSA override", r["hsa_override"] or "not set")
+    if not report.get("reader_only"):
+        r = report["rocm"]
+        lines += ["", "ROCm"]
+        row("version", f"{r['version']}  ({r.get('path', r['version_file'])})" if r["version"] else "not found in /opt/rocm or $ROCM_PATH")
+        if r.get("hipconfig"):
+            row("hipconfig", r["hipconfig"])
+        if r.get("amd_smi"):
+            row("amd-smi", r["amd_smi"])
+        gpus = ", ".join(f"{g['arch']} {g['name'] or ''}".strip() for g in r["gpus"]) or f"none ({r['rocminfo']})"
+        row("GPUs", gpus)
+        row("/dev/kfd", r["kfd"])
+        row("HSA override", r["hsa_override"] or "not set")
 
-    p = report["pytorch"]
-    lines += ["", "PyTorch"]
-    if p.get("error"):
-        row("error", p["error"])
-    else:
-        build = f"HIP {p['hip']}" if p.get("hip") else (f"CUDA {p['cuda']} (not a ROCm build)" if p.get("cuda") else "CPU only (not a ROCm build)")
-        row("version", f"{p['torch']}  ({build})")
-        if p.get("available") and p.get("device_count"):
-            free = f", {p['free_gb']} GB free" if p.get("free_gb") is not None else ""
-            row("GPU", f"{p.get('device')} · {p.get('arch')} · {p.get('total_gb')} GB{free}")
-            if "matmul_rel_error" in p:
-                row("matmul", f"2048×2048 fp32 · {p['matmul_tflops']} TFLOPS · relative error {p['matmul_rel_error']:.1e}")
+        p = report["pytorch"]
+        lines += ["", "PyTorch"]
+        if p.get("error"):
+            row("error", p["error"])
+        else:
+            build = f"HIP {p['hip']}" if p.get("hip") else (f"CUDA {p['cuda']} (not a ROCm build)" if p.get("cuda") else "CPU only (not a ROCm build)")
+            row("version", f"{p['torch']}  ({build})")
+            if p.get("available") and p.get("device_count"):
+                free = f", {p['free_gb']} GB free" if p.get("free_gb") is not None else ""
+                row("GPU", f"{p.get('device')} · {p.get('arch')} · {p.get('total_gb')} GB{free}")
+                if "matmul_rel_error" in p:
+                    row("matmul", f"2048×2048 fp32 · {p['matmul_tflops']} TFLOPS · relative error {p['matmul_rel_error']:.1e}")
+                else:
+                    row("matmul", f"failed: {p.get('matmul_error')}")
             else:
-                row("matmul", f"failed: {p.get('matmul_error')}")
-        else:
-            row("GPU", "not visible to PyTorch")
+                row("GPU", "not visible to PyTorch")
 
-    ll = report["llama_cpp"]
-    lines += ["", "llama.cpp"]
-    if ll.get("error"):
-        row("error", ll["error"])
-    else:
-        row("binary", f"{ll['binary']}  ({ll['source']})")
-        if "build" in ll:
-            row("version", f"b{ll['build']} ({ll['commit']})" + (f", {ll['backend']} backend" if ll.get("backend") else ""))
+        ll = report["llama_cpp"]
+        lines += ["", "llama.cpp"]
+        if ll.get("error"):
+            row("error", ll["error"])
         else:
-            row("version", f"couldn't read it: {ll.get('version_output', '')!r}")
-        if ll.get("built_with"):
-            row("built with", ll["built_with"])
-        row("devices", "; ".join(ll["devices"]) or "none listed")
-    for server in ll.get("running", []):
-        bits = [f"pid {server['pid']}", server["exe"]]
-        bits += [f"{k} {Path(server[k]).name if k in ('model', 'mmproj') else server[k]}"
-                 for k in ("model", "mmproj", "context", "port") if k in server]
-        row("running", " · ".join(bits))
-    if not ll.get("running"):
-        row("running", "no llama-server running")
+            row("binary", f"{ll['binary']}  ({ll['source']})")
+            if "build" in ll:
+                row("version", f"b{ll['build']} ({ll['commit']})" + (f", {ll['backend']} backend" if ll.get("backend") else ""))
+            else:
+                row("version", f"couldn't read it: {ll.get('version_output', '')!r}")
+            if ll.get("built_with"):
+                row("built with", ll["built_with"])
+            row("devices", "; ".join(ll["devices"]) or "none listed")
+        for server in ll.get("running", []):
+            bits = [f"pid {server['pid']}", server["exe"]]
+            bits += [f"{k} {Path(server[k]).name if k in ('model', 'mmproj') else server[k]}"
+                     for k in ("model", "mmproj", "context", "port") if k in server]
+            row("running", " · ".join(bits))
+        if not ll.get("running"):
+            row("running", "no llama-server running")
 
-    f = report["ffmpeg"]
-    lines += ["", "ffmpeg (needed in step 2)"]
-    if f.get("version"):
-        row("version", f["version"])
-        row("HDR filters", f"zscale {_yes(f['zscale'])} · tonemap {_yes(f['tonemap'])} · libplacebo {_yes(f['libplacebo'])}")
-    else:
-        row("version", "not found")
+        f = report["ffmpeg"]
+        lines += ["", "ffmpeg (needed in step 2)"]
+        if f.get("version"):
+            row("version", f["version"])
+            row("HDR filters", f"zscale {_yes(f['zscale'])} · tonemap {_yes(f['tonemap'])} · libplacebo {_yes(f['libplacebo'])}")
+        else:
+            row("version", "not found")
 
     rd = report.get("reader")
     if rd is not None:
@@ -534,16 +558,18 @@ def render(report: dict) -> str:
         if card.get("image_tokens") and card.get("size") == [1280, 720]:
             row("token math", f"10 frames at 1280×720 ≈ {10 * card['image_tokens']:,} tokens (the doc assumes ~9,000)")
 
-    lines += ["", "Step 1 check"]
+    lines += ["", "Reader check" if report.get("reader_only") else "Step 1 check"]
     for c in report["checks"]:
         lines.append(f"  {c['status'].upper() if c['status'] in ('pass', 'fail') else '----':<6}{c['check']}" +
                      ("" if c["status"] in ("pass", "fail") else f": {c['status']}"))
+    if report.get("reader_only"):
+        lines.append("  ROCm, PyTorch and llama.cpp on the RX 7800 XT weren't checked: this doesn't pass step 1.")
     lines += ["", "Time", report["_stages"].table()]
     return "\n".join(lines)
 
 
 def main(cfg: Config, args) -> int:
-    report = run_check(cfg, args.reader, args.photo, args.skip_reader, quiet=args.json)
+    report = run_check(cfg, args.reader, args.photo, args.skip_reader, quiet=args.json, reader_only=args.reader_only)
     stages = report.pop("_stages")
     if args.json:
         print(json.dumps(report, indent=2))

@@ -145,3 +145,31 @@ def test_torch_probe_reports_a_missing_torch():
     else:
         assert "import torch failed" in out["error"]
         assert out["sees_gpu"] is False
+
+
+def test_reader_only_skips_the_machine_and_passes_on_the_card(make_config, capsys):
+    with FakeLlama(answer=GOOD_ANSWER) as fake:
+        cfg = make_config(fake.url)
+        code = cli.main(["--config", str(cfg.path), "check", "--reader-only", "--json"])
+    report = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert report["reader_only"] is True
+    assert not {"rocm", "pytorch", "llama_cpp", "ffmpeg"} & report.keys()
+    assert [c["check"] for c in report["checks"]] == ["Reader reads the test card", "Reader describes your photo"]
+
+
+def test_reader_only_report_says_it_is_not_step_1(make_config, capsys):
+    with FakeLlama(answer=GOOD_ANSWER) as fake:
+        cfg = make_config(fake.url)
+        cli.main(["--config", str(cfg.path), "check", "--reader-only"])
+    text = capsys.readouterr().out
+    assert "reader only" in text and "ROCm" not in text.split("Reader check")[0]
+    assert "this doesn't pass step 1" in text
+
+
+def test_heic_photos_get_a_conversion_hint(make_config, tmp_path, capsys):
+    photo = tmp_path / "IMG_0001.HEIC"
+    photo.write_bytes(b"not really heic")
+    cfg = make_config("http://127.0.0.1:9/v1")
+    assert cli.main(["--config", str(cfg.path), "check", "--reader-only", "--photo", str(photo)]) == 2
+    assert "sips -s format jpeg" in capsys.readouterr().err

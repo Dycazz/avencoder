@@ -17,6 +17,11 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--photo", help="a photo for the reader to describe (you judge the answer)")
     check.add_argument("--reader", help="which [readers.*] block to test (default: [reader] use)")
     check.add_argument("--skip-reader", action="store_true", help="don't contact the reader")
+    check.add_argument(
+        "--reader-only",
+        action="store_true",
+        help="test only the reader, on a machine that isn't the RX 7800 XT PC (a laptop, say)",
+    )
     check.add_argument("--json", action="store_true", help="print the report as JSON")
 
     reader = sub.add_parser("reader", help="manage the reader")
