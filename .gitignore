@@ -1,0 +1,14 @@
+# Footage of real people never goes in git.
+recordings/
+data/
+eval/runs/
+
+# Model files are large; keep them outside the repo.
+*.gguf
+
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/

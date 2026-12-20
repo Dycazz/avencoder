@@ -1,0 +1,44 @@
+# Video memory v0.1 settings. Relative paths are relative to this file.
+
+[paths]
+recordings = "recordings"   # original videos, never edited
+data = "data"               # memory.db, frames, vectors, events
+eval = "eval"               # questions, expected events, scored runs
+
+[machine]
+# The Python that has the ROCm build of PyTorch (the one used for training).
+# Blank means the Python running vm.
+python = ""
+
+[reader]
+# Which [readers.*] block reads frames and answers. Changing readers is a
+# config change: the reader is an address, not a library.
+use = "qwen3vl"
+
+# Every reader must be llama.cpp's llama-server on this PC or the local
+# network. vm refuses any other address, so frames, audio and transcripts
+# can't reach a hosted model (including NVIDIA NIM through LiteLLM).
+
+[readers.qwen3vl]
+# Default reader: Qwen3-VL 8B Instruct, Q4_K_M.
+url = "http://127.0.0.1:8080/v1"
+timeout_seconds = 300
+# The rest is used only by `vm reader start`.
+llama_server = "llama-server"   # binary from the llama.cpp build that runs Qwen4
+model_file = ""                 # Qwen3-VL-8B-Instruct Q4_K_M .gguf
+mmproj_file = ""                # the matching mmproj .gguf from the same repo
+context = 16384
+gpu_layers = 99
+extra_args = []
+
+[readers.qwen4]
+# Comparison reader (run 5): Qwen4-35B-A3B, split across GPU and system RAM.
+# Needs its 0.9 GB vision projector (mmproj) to see images.
+url = "http://127.0.0.1:8081/v1"
+timeout_seconds = 600
+llama_server = "llama-server"
+model_file = ""
+mmproj_file = ""
+context = 16384
+gpu_layers = 99
+extra_args = []                 # copy the offload flags from how you start it now

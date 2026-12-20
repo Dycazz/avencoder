@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "video-memory"
+version = "0.1.0.dev0"
+description = "Video memory v0.1: lists the events in one recorded hour and answers questions about it."
+requires-python = ">=3.10"
+# Never list torch here. pip would swap the machine's ROCm build for a CUDA or
+# CPU one. Install with `pip install -e . --no-deps` into the Python that
+# already has ROCm PyTorch.
+dependencies = ["tomli>=1.1; python_version < '3.11'"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+vm = "vm.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["vm*"]
+
+[tool.setuptools.package-data]
+vm = ["assets/*.png"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
