@@ -62,24 +62,6 @@ It changes nothing on the machine. It reports:
 
 Add `--json` for a machine-readable report. `--reader qwen4` tests the comparison reader instead. Each stage's time is printed at the end.
 
-## Reader-only test on a laptop
-
-This tests only whether the reader can see: the test card's shapes, colors and text, a real photo, and the tokens one frame costs. It doesn't check ROCm, PyTorch or the RX 7800 XT, so it doesn't pass step 1. On a Mac with Apple Silicon and 16 GB:
-
-```sh
-brew install llama.cpp uv
-
-# Terminal 1. The first run downloads about 6 GB.
-llama-server -hf Qwen/Qwen3-VL-8B-Instruct-GGUF:Q4_K_M -c 8192
-
-# Terminal 2, in this folder
-uv run --no-project --python 3.12 --with pillow python -m vm check --reader-only --photo ~/Desktop/photo.jpg
-```
-
-- iPhone photos are HEIC, which llama-server can't read. Convert one first: `sips -s format jpeg -Z 1280 IMG_1234.HEIC --out ~/Desktop/photo.jpg`
-- If the report says `vision NO`, the vision projector didn't download. Download the Q4_K_M file and the mmproj file yourself, and start the server with `-m` and `--mmproj` instead of `-hf`.
-- The 8K context leaves memory free on a 16 GB laptop. One image needs about 1,000 tokens.
-
 ## Tests
 
 ```sh
