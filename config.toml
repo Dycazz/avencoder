@@ -23,6 +23,7 @@ use = "qwen3vl"
 # Default reader: Qwen3-VL 8B Instruct, Q4_K_M.
 url = "http://127.0.0.1:8080/v1"
 timeout_seconds = 300
+# model = ""                    # only for llama-server's router mode: which model to ask for
 # The rest is used only by `vm reader start`.
 llama_server = "llama-server"   # binary from the llama.cpp build that runs Qwen4
 model_file = ""                 # Qwen3-VL-8B-Instruct Q4_K_M .gguf

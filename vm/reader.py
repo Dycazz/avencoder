@@ -139,6 +139,7 @@ class Reader:
             "build": props.get("build_info"),
             "context": props.get("n_ctx") or settings.get("n_ctx"),
             "vision": modalities.get("vision"),
+            "router": props.get("role") == "router",
         }
 
     def chat(

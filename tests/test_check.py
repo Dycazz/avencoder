@@ -45,7 +45,17 @@ def test_parse_rocminfo_finds_the_gpu_only():
     assert check.parse_rocminfo(ROCMINFO) == [{"arch": "gfx1101", "name": "AMD Radeon RX 7800 XT"}]
 
 
-def test_parse_llama_version():
+def test_parse_llama_version_new_format():
+    text = "version: 1.2.0-dev (build 7712, commit 9835ebd)\nbuilt with GNU 13.3.0 for Linux x86_64\n"
+    assert check.parse_llama_version(text) == {
+        "version": "1.2.0-dev",
+        "build": 7712,
+        "commit": "9835ebd",
+        "built_with": "GNU 13.3.0 for Linux x86_64",
+    }
+
+
+def test_parse_llama_version_old_format():
     assert check.parse_llama_version(LLAMA_VERSION) == {
         "build": 6873,
         "commit": "a1b2c3d4",
@@ -103,7 +113,21 @@ def test_check_reader_warns_when_the_server_runs_another_model(make_config):
     with FakeLlama(answer=GOOD_ANSWER) as fake:
         cfg = make_config(fake.url, model_file="/models/Qwen4-35B-A3B-Q4_K_M.gguf")
         out = check.check_reader(cfg, None, None, Stages(quiet=True))
-    assert "Qwen3VL-8B-Instruct-Q4_K_M.gguf" in out["warning"]
+    assert "Qwen3VL-8B-Instruct-Q4_K_M.gguf" in out["warnings"][0]
+
+
+def test_check_reader_explains_router_mode(make_config):
+    router_props = {
+        "role": "router",
+        "model_path": "none",
+        "default_generation_settings": {"params": {}, "n_ctx": 0},
+        "build_info": "b7712-9835ebd",
+    }
+    with FakeLlama(answer=GOOD_ANSWER, props=router_props) as fake:
+        cfg = make_config(fake.url, model_file="/models/Qwen3VL-8B-Instruct-Q4_K_M.gguf")
+        out = check.check_reader(cfg, None, None, Stages(quiet=True))
+    assert out["server"]["router"] is True
+    assert len(out["warnings"]) == 1 and "router mode" in out["warnings"][0]
 
 
 def test_full_check_runs_without_rocm_and_says_what_failed(make_config, capsys):
@@ -145,3 +169,10 @@ def test_torch_probe_reports_a_missing_torch():
     else:
         assert "import torch failed" in out["error"]
         assert out["sees_gpu"] is False
+
+
+def test_photo_status_says_why_it_did_not_run(make_config, capsys):
+    cfg = make_config("http://127.0.0.1:9/v1")
+    cli.main(["--config", str(cfg.path), "check", "--json", "--photo", str(check.TEST_CARD)])
+    report = json.loads(capsys.readouterr().out)
+    assert report["checks"][2]["status"] == "not run, because the reader failed first"

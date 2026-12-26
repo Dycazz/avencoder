@@ -44,6 +44,8 @@ Settings live in `config.toml`.
 
    If Qwen4 is already running, stop it first, because GPU work goes in turns.
 
+   If you start `llama-server` yourself, add `--port 8080`. Newer builds listen on 9931 by default, and `config.toml` expects 8080.
+
 2. **Run the check** in a second terminal, with any ordinary photo you took:
 
    ```sh

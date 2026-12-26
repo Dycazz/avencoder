@@ -51,6 +51,7 @@ def test_chat_sends_images_before_text_and_reads_usage():
             "build": "b9999-abc1234",
             "context": 16384,
             "vision": True,
+            "router": False,
         }
 
 

@@ -193,10 +193,17 @@ def check_pytorch(python: str) -> dict:
 
 
 def parse_llama_version(text: str) -> dict:
+    """Reads both formats of `llama-server --version`:
+    newer builds print `version: 1.2.0 (build 7000, commit abc1234)`,
+    older ones `version: 6873 (abc1234)`."""
     out: dict = {}
-    m = re.search(r"version:\s*(\d+)\s*\(([0-9a-f]+)\)", text)
+    m = re.search(r"version:\s*(\S+)\s*\(build\s*(\d+),\s*commit\s*([^)\s]+)\)", text)
     if m:
-        out["build"], out["commit"] = int(m.group(1)), m.group(2)
+        out["version"], out["build"], out["commit"] = m.group(1), int(m.group(2)), m.group(3)
+    else:
+        m = re.search(r"version:\s*(\d+)\s*\(([^)\s]+)\)", text)
+        if m:
+            out["build"], out["commit"] = int(m.group(1)), m.group(2)
     m = re.search(r"built with (.+)", text)
     if m:
         out["built_with"] = m.group(1).strip()
@@ -364,10 +371,17 @@ def check_reader(cfg: Config, name: str | None, photo: str | None, stages: Stage
         out.update(name=reader.name, url=reader.url)
         with stages("reader: connect"):
             out["server"] = reader.info()
+        out["warnings"] = []
         configured_model = block.get("model_file")
         served = out["server"].get("model_path")
-        if configured_model and served and Path(configured_model).name != Path(served).name:
-            out["warning"] = (
+        if out["server"].get("router"):
+            out["warnings"].append(
+                "this llama-server is in router mode (it serves several models), so it doesn't "
+                "report the model, context or vision. Set model in "
+                f"[readers.{reader.name}] to the name of the model to ask for."
+            )
+        elif configured_model and served and Path(configured_model).name != Path(served).name:
+            out["warnings"].append(
                 f"config.toml names {Path(configured_model).name} but the server at "
                 f"{reader.url} is serving {Path(served).name}"
             )
@@ -423,7 +437,9 @@ def run_check(cfg: Config, reader_name: str | None, photo: str | None, skip_read
         checks.append({"check": "Reader reads the test card", "status": "pass" if card_ok else "fail"})
         checks.append({
             "check": "Reader describes your photo",
-            "status": "judge it yourself" if "photo" in reader else "not run (pass --photo)",
+            "status": "judge it yourself" if "photo" in reader
+            else "not run, because the reader failed first" if photo
+            else "not run (pass --photo)",
         })
     report["checks"] = checks
     report["passed"] = all(c["status"] == "pass" for c in checks[:2])
@@ -483,7 +499,8 @@ def render(report: dict) -> str:
     else:
         row("binary", f"{ll['binary']}  ({ll['source']})")
         if "build" in ll:
-            row("version", f"b{ll['build']} ({ll['commit']})" + (f", {ll['backend']} backend" if ll.get("backend") else ""))
+            version = f"{ll['version']} · " if ll.get("version") else ""
+            row("version", f"{version}b{ll['build']} ({ll['commit']})" + (f", {ll['backend']} backend" if ll.get("backend") else ""))
         else:
             row("version", f"couldn't read it: {ll.get('version_output', '')!r}")
         if ll.get("built_with"):
@@ -513,8 +530,8 @@ def render(report: dict) -> str:
             model = Path(sv["model_path"]).name if sv.get("model_path") else "?"
             vision = {True: "yes", False: "NO (no mmproj loaded)", None: "not reported"}[sv.get("vision")]
             row("server", f"llama-server {sv.get('build') or ''} · {model} · context {sv.get('context')} · vision {vision}".replace("  ", " "))
-        if rd.get("warning"):
-            row("warning", rd["warning"])
+        for warning in rd.get("warnings", []):
+            row("warning", warning)
         if rd.get("error"):
             row("error", rd["error"].replace("\n", "\n" + " " * 14))
         for key, label in (("card", "test card"), ("photo", "your photo")):
