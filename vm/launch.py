@@ -48,7 +48,7 @@ def main(cfg: Config, args) -> int:
         raise ConfigError(str(e)) from e
     cmd = start_command(cfg, args.reader)
     if args.json and args.dry_run:
-        print(json.dumps({"command": cmd}))
+        print(json.dumps({"ok": True, "result": {"command": cmd}}))
         return 0
     print(" ".join(cmd), file=sys.stderr)
     others = running_llama_servers()

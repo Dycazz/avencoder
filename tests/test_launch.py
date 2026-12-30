@@ -20,7 +20,7 @@ def test_start_command_uses_config(make_config, tmp_path, capsys):
     )
     code = cli.main(["--config", str(cfg.path), "reader", "start", "--dry-run", "--json"])
     assert code == 0
-    cmd = json.loads(capsys.readouterr().out)["command"]
+    cmd = json.loads(capsys.readouterr().out)["result"]["command"]
     assert cmd == [
         "/opt/llama/llama-server",
         "-m", str(tmp_path / "m.gguf"),

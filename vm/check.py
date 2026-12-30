@@ -560,11 +560,17 @@ def render(report: dict) -> str:
 
 
 def main(cfg: Config, args) -> int:
-    report = run_check(cfg, args.reader, args.photo, args.skip_reader, quiet=args.json)
-    stages = report.pop("_stages")
     if args.json:
-        print(json.dumps(report, indent=2))
-    else:
-        report["_stages"] = stages
-        print(render(report))
+        # The same code path and envelope as the machine_check tool an agent calls.
+        from vm import tools
+
+        envelope = tools.call(
+            cfg, "machine_check", {"photo": args.photo, "reader": args.reader, "skip_reader": args.skip_reader}
+        )
+        print(json.dumps(envelope, indent=2, ensure_ascii=False))
+        if not envelope["ok"]:
+            return 2
+        return 0 if envelope["result"]["passed"] else 1
+    report = run_check(cfg, args.reader, args.photo, args.skip_reader, quiet=False)
+    print(render(report))
     return 0 if report["passed"] else 1

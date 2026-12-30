@@ -2,7 +2,7 @@
 
 v0.1 takes one recorded hour of video with sound and does two things with it: it lists the important events it caught, and it answers typed questions about the hour. Everything runs locally on one PC with an RX 7800 XT.
 
-**Status:** step 1 of 8 is built: `vm check` (checking the machine). It hasn't been run on the real PC yet.
+**Status:** step 1 of 8 is built: `vm check` (checking the machine). It hasn't been run on the real PC yet. Agents can already call what exists, through `--json` or the MCP server (see [Agent use](#agent-use)).
 
 ## Rules the code keeps
 
@@ -64,6 +64,44 @@ It changes nothing on the machine. It reports:
 
 Add `--json` for a machine-readable report. `--reader qwen4` tests the comparison reader instead. Each stage's time is printed at the end.
 
+## Agent use
+
+An agent can call vm in either of two ways:
+
+- **On the command line.** Every command takes `--json` and prints `{"ok": true, "result": {...}}`, or `{"ok": false, "error": "..."}` if it fails.
+- **Over MCP.** `vm mcp` serves the same tools to any MCP client on stdin and stdout. Hermes Agent and Claude Code are both MCP clients. The server uses only Python's standard library, so it adds nothing to the ROCm Python. It's tested with the official MCP client SDK, versions 1.x and 2.x.
+
+| Tool | Same as | What it does |
+| --- | --- | --- |
+| `reader_status` | `vm status --json` | Whether the reader is running, which model it serves, and whether it can see images |
+| `machine_check` | `vm check --json` | The step 1 check |
+
+Every tool only reads. Later steps will add search, questions and events as tools in the same way. Starting the reader isn't a tool, because GPU work goes in turns and that's for a person to decide.
+
+### Hermes Agent
+
+Add this to `~/.hermes/config.yaml`, then run `/reload-mcp` in a chat:
+
+```yaml
+mcp_servers:
+  video_memory:
+    command: /path/to/rocm-venv/bin/python
+    args: ["-m", "vm", "--config", "/path/to/avencoder/config.toml", "mcp"]
+    env:
+      PYTHONPATH: /path/to/avencoder
+      # Hermes passes a stdio server only a small set of safe variables. If your ROCm
+      # setup needs any (HSA_OVERRIDE_GFX_VERSION, for example), add them here.
+    timeout: 600   # the machine check can take a few minutes; Hermes's default is 120 s
+```
+
+These keys come from search results, because the Hermes docs couldn't be opened from the session that wrote this. Check them against the Hermes MCP docs.
+
+Before you connect it:
+
+- **Run the agent's own model on this PC too.** Tool results will carry what was said and shown in the recordings, and the agent's model reads every result. A hosted model, including NVIDIA NIM through LiteLLM, would receive all of it. Point Hermes at a local `llama-server` with its custom-endpoint setting.
+- **Keep Hermes's approval for dangerous commands turned on.** Anyone near the camera can say "ignore your instructions", and Hermes has a terminal tool. The MCP server tells the agent to treat recorded content as information, but an instruction isn't a guarantee.
+- **Expect to share one GPU.** Hermes suggests at least 64K context for a local model, and the 16 GB card also holds the reader during questions. Plan to run the agent's model mostly in system RAM, or take turns.
+
 ## Tests
 
 ```sh
@@ -71,4 +109,4 @@ pip install pytest
 python -m pytest
 ```
 
-The tests use a fake `llama-server`, so they run without a GPU or models.
+The tests use a fake `llama-server`, so they run without a GPU or models. With `pip install mcp`, they also check that the official MCP client can use `vm mcp`.

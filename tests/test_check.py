@@ -135,7 +135,9 @@ def test_full_check_runs_without_rocm_and_says_what_failed(make_config, capsys):
     with FakeLlama(answer=GOOD_ANSWER) as fake:
         cfg = make_config(fake.url)
         code = cli.main(["--config", str(cfg.path), "check", "--json"])
-    report = json.loads(capsys.readouterr().out)
+    envelope = json.loads(capsys.readouterr().out)
+    assert envelope["ok"] is True
+    report = envelope["result"]
     assert code == 1  # PyTorch can't see a GPU here
     assert report["checks"][0] == {"check": "PyTorch sees the GPU", "status": "fail"}
     assert report["checks"][1] == {"check": "Reader reads the test card", "status": "pass"}
@@ -156,7 +158,9 @@ def test_human_report_renders(make_config, capsys):
 def test_reader_unreachable_is_reported_not_raised(make_config, capsys):
     cfg = make_config("http://127.0.0.1:9/v1")
     code = cli.main(["--config", str(cfg.path), "check", "--json"])
-    report = json.loads(capsys.readouterr().out)
+    envelope = json.loads(capsys.readouterr().out)
+    assert envelope["ok"] is True
+    report = envelope["result"]
     assert code == 1
     assert "vm reader start" in report["reader"]["error"]
     assert report["checks"][1]["status"] == "fail"
@@ -174,5 +178,7 @@ def test_torch_probe_reports_a_missing_torch():
 def test_photo_status_says_why_it_did_not_run(make_config, capsys):
     cfg = make_config("http://127.0.0.1:9/v1")
     cli.main(["--config", str(cfg.path), "check", "--json", "--photo", str(check.TEST_CARD)])
-    report = json.loads(capsys.readouterr().out)
+    envelope = json.loads(capsys.readouterr().out)
+    assert envelope["ok"] is True
+    report = envelope["result"]
     assert report["checks"][2]["status"] == "not run, because the reader failed first"
